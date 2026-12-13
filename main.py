@@ -1,7 +1,8 @@
 """Ember Maze — entry point for the make.fun maze game bounty.
 
-The game itself is index.html (single file, offline). This script
-prints how to play and writes the entry summary for the grader.
+The game itself is index.html (single file, offline); main.ts mirrors
+the core maze logic. This script prints how to play and writes the
+entry summary for the grader.
 """
 
 import os
