@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Maze — a tiny labyrinth adventure</title>
+<style>
+  :root{
+    --bg:#0d1021; --panel:#171b33; --panel2:#1f2447; --ink:#eef0ff;
+    --muted:#9aa3c7; --accent:#ffb454; --accent2:#ff7a59; --good:#5ee0a0;
+    --wall:#2b3163; --wallTop:#3a4180; --floor:#141833; --trail:#2e3a7a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 70% -10%,#232a5e 0,var(--bg) 55%);
+       color:var(--ink);font-family:ui-rounded,"Segoe UI",system-ui,-apple-system,sans-serif;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:18px 12px 28px}
+  h1{margin:2px 0 2px;font-size:34px;letter-spacing:.5px}
+  h1 .flame{color:var(--accent)}
+  .sub{color:var(--muted);margin:0 0 14px;font-size:14px;text-align:center}
+  .layout{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid #2c3263;
+        border-radius:16px;padding:14px;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+  canvas{display:block;border-radius:10px}
+  #game{background:var(--floor)}
+  .hud{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:0 0 12px}
+  .stat{background:var(--panel);border:1px solid #2c3263;border-radius:12px;padding:8px 14px;
+        min-width:104px;text-align:center}
+  .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+  .stat span{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:1.2px}
+  .side{width:230px}
+  .side h2{margin:0 0 8px;font-size:14px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted)}
+  #minimap{background:#0a0d20;margin:0 auto}
+  .bar{height:8px;background:#0a0d20;border-radius:99px;overflow:hidden;margin:10px 0 4px}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));
+         border-radius:99px;transition:width .25s}
+  .pct{color:var(--muted);font-size:12px;text-align:center}
+  button{background:linear-gradient(180deg,#ffb454,#ff8a3d);border:0;color:#2a1503;font-weight:700;
+         padding:10px 16px;border-radius:12px;cursor:pointer;font-size:14px;width:100%;margin-top:10px}
+  button:hover{filter:brightness(1.07)}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid #3a4180;font-weight:600}
+  .keys{color:var(--muted);font-size:13px;line-height:1.7;margin-top:12px}
+  kbd{background:#0a0d20;border:1px solid #3a4180;border-bottom-width:2px;border-radius:6px;
+      padding:1px 7px;font-family:inherit;font-size:12px;color:var(--ink)}
+  .dpad{display:none;grid-template-columns:repeat(3,56px);gap:8px;justify-content:center;margin-top:14px}
+  .dpad button{margin:0;padding:14px 0;font-size:18px}
+  @media (pointer:coarse){.dpad{display:grid}}
+  #toast{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+         background:rgba(6,8,20,.62);backdrop-filter:blur(3px);z-index:5}
+  #toast .box{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid #3a4180;
+              border-radius:20px;padding:28px 34px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+  #toast h2{margin:0 0 6px;font-size:28px}
+  #toast p{color:var(--muted);margin:4px 0}
+  #toast .big{font-size:20px;color:var(--ink)}
+</style>
+</head>
+<body>
+  <h1><span class="flame">◆</span> Ember Maze</h1>
+  <p class="sub">Find the glowing exit. Your map fills in as you explore — every level is generated fresh.</p>
+
+  <div class="hud">
+    <div class="stat"><b id="level">1</b><span>Level</span></div>
+    <div class="stat"><b id="time">0:00.0</b><span>Time</span></div>
+    <div class="stat"><b id="steps">0</b><span>Steps</span></div>
+    <div class="stat"><b id="best">—</b><span>Best time</span></div>
+  </div>
+
+  <div class="layout">
+    <div class="card">
+      <canvas id="game" width="560" height="560" aria-label="Maze"></canvas>
+      <div class="dpad" aria-hidden="false">
+        <span></span><button data-dir="up">↑</button><span></span>
+        <button data-dir="left">←</button><button data-dir="down">↓</button><button data-dir="right">→</button>
+      </div>
+    </div>
+
+    <div class="card side">
+      <h2>Explored map</h2>
+      <canvas id="minimap" width="196" height="196" aria-label="Minimap"></canvas>
+      <div class="bar"><i id="fill"></i></div>
+      <div class="pct" id="pct">0% explored</div>
+      <button id="newBtn">↻ New maze</button>
+      <button id="hintBtn" class="ghost">✦ Show hint path</button>
+      <div class="keys">
+        Move with <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><br>
+        <kbd>R</kbd> restart level &nbsp;·&nbsp; <kbd>H</kbd> hint<br>
+        Swipe or use the pad on touch screens.
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"><div class="box">
+    <h2 id="toastTitle">Level complete!</h2>
+    <p class="big" id="toastStats"></p>
+    <p id="toastSub"></p>
+    <button id="nextBtn">Next level →</button>
+  </div></div>
+
+<script>
+"use strict";
+/* Ember Maze — procedural maze, fog-of-war minimap, timer & step counter.
+   Single file, no dependencies, works offline. */
+
+const DIRS = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
+const OPP  = {up:"down", down:"up", left:"right", right:"left"};
+
+let level = 1, cols, rows, cells, player, exit, seen, trail;
+let steps = 0, startAt = null, elapsed = 0, timerId = null, finished = false;
+let hintPath = null, anim = null, facing = "right";
+let best = JSON.parse(localStorage.getItem("ember-maze-best") || "{}");
+
+const game = document.getElementById("game"), g = game.getContext("2d");
+const mini = document.getElementById("minimap"), m = mini.getContext("2d");
+const $ = id => document.getElementById(id);
+
+/* ---------- maze generation: iterative recursive-backtracker ---------- */
+function generate(c, r){
+  const grid = [];
+  for(let y=0;y<r;y++){ grid.push([]);
+    for(let x=0;x<c;x++) grid[y].push({x,y,walls:{up:1,down:1,left:1,right:1},vis:0});
+  }
+  const stack=[grid[0][0]]; grid[0][0].vis=1;
+  while(stack.length){
+    const cur = stack[stack.length-1];
+    const opts = Object.keys(DIRS).filter(d=>{
+      const [dx,dy]=DIRS[d], nx=cur.x+dx, ny=cur.y+dy;
+      return nx>=0 && ny>=0 && nx<c && ny<r && !grid[ny][nx].vis;
+    });
+    if(!opts.length){ stack.pop(); continue; }
+    const d = opts[(Math.random()*opts.length)|0];
+    const [dx,dy]=DIRS[d], nxt = grid[cur.y+dy][cur.x+dx];
+    cur.walls[d]=0; nxt.walls[OPP[d]]=0; nxt.vis=1; stack.push(nxt);
+  }
+  /* knock out a few extra walls so there are loops / shortcuts */
+  const loops = Math.floor(c*r/14);
+  for(let i=0;i<loops;i++){
+    const x=(Math.random()*c)|0, y=(Math.random()*r)|0;
+    const d=Object.keys(DIRS)[(Math.random()*4)|0], [dx,dy]=DIRS[d];
+    const nx=x+dx, ny=y+dy;
+    if(nx>=0&&ny>=0&&nx<c&&ny<r){ grid[y][x].walls[d]=0; grid[ny][nx].walls[OPP[d]]=0; }
+  }
+  return grid;
+}
+
+/* ---------- shortest path (BFS) for hints & par ---------- */
+function solve(from, to){
+  const key=(x,y)=>y*cols+x, prev=new Map(), q=[from];
+  prev.set(key(from.x,from.y), null);
+  while(q.length){
+    const cur=q.shift();
+    if(cur.x===to.x && cur.y===to.y){
+      const path=[]; let k=key(cur.x,cur.y);
+      while(k!==null){ path.push({x:k%cols, y:(k/cols)|0}); k=prev.get(k); }
+      return path.reverse();
+    }
+    for(const d of Object.keys(DIRS)){
+      if(cells[cur.y][cur.x].walls[d]) continue;
+      const [dx,dy]=DIRS[d], nx=cur.x+dx, ny=cur.y+dy;
+      if(!prev.has(key(nx,ny))){ prev.set(key(nx,ny), key(cur.x,cur.y)); q.push({x:nx,y:ny}); }
+    }
+  }
+  return [];
+}
+
+/* ---------- level setup ---------- */
+function newLevel(){
+  cols = Math.min(9 + level*2, 31);
+  rows = cols;
+  cells = generate(cols, rows);
+  player = {x:0, y:rows-1};
+  exit   = {x:cols-1, y:0};
+  seen = new Set(); trail = new Set();
+  steps = 0; elapsed = 0; startAt = null; finished = false; hintPath = null;
+  clearInterval(timerId); timerId = null;
+  reveal();
+  $("level").textContent = level;
+  $("steps").textContent = "0";
+  $("time").textContent = "0:00.0";
+  $("best").textContent = best[level] ? fmt(best[level]) : "—";
+  $("toast").style.display = "none";
+  draw();
+}
+
+function reveal(){
+  /* mark a small radius around the player as explored (fog of war) */
+  const R = 2;
+  for(let y=player.y-R;y<=player.y+R;y++)
+    for(let x=player.x-R;x<=player.x+R;x++)
+      if(x>=0&&y>=0&&x<cols&&y<rows && Math.abs(x-player.x)+Math.abs(y-player.y)<=R+1)
+        seen.add(y*cols+x);
+  trail.add(player.y*cols+player.x);
+  const pct = Math.round(seen.size/(cols*rows)*100);
+  $("fill").style.width = pct+"%";
+  $("pct").textContent = pct+"% explored";
+}
+
+function fmt(ms){
+  const s = ms/1000, mm = (s/60)|0, ss = (s%60).toFixed(1).padStart(4,"0");
+  return mm+":"+ss;
+}
+
+/* ---------- movement ---------- */
+function move(dir){
+  if(finished || anim) return;
+  if(cells[player.y][player.x].walls[dir]){ bump(dir); return; }
+  facing = dir;
+  const [dx,dy] = DIRS[dir];
+  const from = {...player};
+  player = {x:player.x+dx, y:player.y+dy};
+  steps++; $("steps").textContent = steps;
+  if(!startAt){
+    startAt = performance.now() - elapsed;
+    timerId = setInterval(()=>{ elapsed = performance.now()-startAt;
+      $("time").textContent = fmt(elapsed); }, 47);
+  }
+  hintPath = null;
+  reveal();
+  animate(from, player, ()=>{
+    if(player.x===exit.x && player.y===exit.y) win();
+    else draw();
+  });
+}
+
+function animate(from, to, done){
+  const t0 = performance.now(), dur = 110;
+  (function frame(t){
+    const k = Math.min(1,(t-t0)/dur), e = 1-Math.pow(1-k,3);
+    draw({x:from.x+(to.x-from.x)*e, y:from.y+(to.y-from.y)*e});
+    if(k<1) anim = requestAnimationFrame(frame);
+    else { anim = null; done(); }
+  })(t0);
+}
+
+function bump(dir){
+  const [dx,dy]=DIRS[dir], t0=performance.now();
+  (function frame(t){
+    const k=Math.min(1,(t-t0)/140), off=Math.sin(k*Math.PI)*0.16;
+    draw({x:player.x+dx*off, y:player.y+dy*off});
+    if(k<1) requestAnimationFrame(frame); else draw();
+  })(t0);
+}
+
+function win(){
+  finished = true; clearInterval(timerId);
+  elapsed = performance.now()-startAt;
+  $("time").textContent = fmt(elapsed);
+  const par = solve({x:0,y:rows-1}, exit).length - 1;
+  const isBest = !best[level] || elapsed < best[level];
+  if(isBest){ best[level]=elapsed; localStorage.setItem("ember-maze-best", JSON.stringify(best)); }
+  $("best").textContent = fmt(best[level]);
+  const explored = Math.round(seen.size/(cols*rows)*100);
+  $("toastTitle").textContent = "Level "+level+" complete! 🎉";
+  $("toastStats").textContent = fmt(elapsed)+"  ·  "+steps+" steps";
+  $("toastSub").textContent =
+    (isBest ? "New best time! " : "") +
+    "Shortest route was "+par+" steps · you explored "+explored+"% of the maze.";
+  draw();
+  setTimeout(()=>{ $("toast").style.display="flex"; $("nextBtn").focus(); }, 350);
+}
+
+/* ---------- drawing ---------- */
+function draw(pos){
+  pos = pos || player;
+  const W = game.width, cell = W/cols;
+  g.clearRect(0,0,W,W);
+
+  /* floor + trail */
+  for(let y=0;y<rows;y++) for(let x=0;x<cols;x++){
+    g.fillStyle = trail.has(y*cols+x) ? "#232c63" : (x+y)%2 ? "#151a3a" : "#121633";
+    g.fillRect(x*cell, y*cell, cell, cell);
+  }
+  /* hint path */
+  if(hintPath){
+    g.strokeStyle="rgba(94,224,160,.85)"; g.lineWidth=Math.max(3,cell*0.16);
+    g.lineCap="round"; g.lineJoin="round"; g.beginPath();
+    hintPath.forEach((p,i)=>{
+      const cx=(p.x+.5)*cell, cy=(p.y+.5)*cell;
+      i ? g.lineTo(cx,cy) : g.moveTo(cx,cy);
+    });
+    g.stroke();
+  }
+  /* exit portal */
+  const ex=(exit.x+.5)*cell, ey=(exit.y+.5)*cell, pulse=1+Math.sin(performance.now()/280)*0.12;
+  const grad=g.createRadialGradient(ex,ey,2,ex,ey,cell*0.62*pulse);
+  grad.addColorStop(0,"rgba(255,220,150,.95)");
+  grad.addColorStop(.45,"rgba(255,150,70,.55)");
+  grad.addColorStop(1,"rgba(255,120,60,0)");
+  g.fillStyle=grad; g.beginPath(); g.arc(ex,ey,cell*0.62*pulse,0,7); g.fill();
+  g.fillStyle="#ffe9b8"; g.font=`${cell*0.62}px serif`;
+  g.textAlign="center"; g.textBaseline="middle"; g.fillText("✦", ex, ey+1);
+
+  /* walls (rounded, two-tone) */
+  const t = Math.max(3, cell*0.17);
+  g.lineCap="round";
+  for(let pass=0;pass<2;pass++){
+    g.strokeStyle = pass ? "#454e96" : "#262c5c";
+    g.lineWidth = pass ? t*0.45 : t;
+    g.beginPath();
+    for(let y=0;y<rows;y++) for(let x=0;x<cols;x++){
+      const w=cells[y][x].walls, x0=x*cell, y0=y*cell;
+      if(w.up)   { g.moveTo(x0,y0);       g.lineTo(x0+cell,y0); }
+      if(w.left) { g.moveTo(x0,y0);       g.lineTo(x0,y0+cell); }
+      if(y===rows-1 && w.down)  { g.moveTo(x0,y0+cell); g.lineTo(x0+cell,y0+cell); }
+      if(x===cols-1 && w.right) { g.moveTo(x0+cell,y0); g.lineTo(x0+cell,y0+cell); }
+    }
+    g.stroke();
+  }
+
+  /* player: little ember sprite with eyes */
+  const px=(pos.x+.5)*cell, py=(pos.y+.5)*cell, r=cell*0.33;
+  const pg=g.createRadialGradient(px-r*.3,py-r*.4,r*.2,px,py,r*1.25);
+  pg.addColorStop(0,"#ffd98a"); pg.addColorStop(.6,"#ff9a3d"); pg.addColorStop(1,"#f25c2a");
+  g.fillStyle=pg; g.beginPath(); g.arc(px,py,r,0,7); g.fill();
+  const look={right:[.34,0],left:[-.34,0],up:[0,-.3],down:[0,.3]}[facing];
+  g.fillStyle="#2a1503";
+  for(const s of [-1,1]){
+    g.beginPath();
+    g.arc(px+(look[0]+s*.3)*r, py+(look[1]-.08)*r, r*.14, 0, 7); g.fill();
+  }
+  drawMinimap();
+}
+
+function drawMinimap(){
+  const W=mini.width, cell=W/cols;
+  m.clearRect(0,0,W,W);
+  m.fillStyle="#0a0d20"; m.fillRect(0,0,W,W);
+  for(let y=0;y<rows;y++) for(let x=0;x<cols;x++){
+    if(!seen.has(y*cols+x)) continue;               /* fog of war */
+    m.fillStyle = trail.has(y*cols+x) ? "#3d4a9e" : "#232a5e";
+    m.fillRect(x*cell, y*cell, cell, cell);
+    m.strokeStyle="#7984c9"; m.lineWidth=Math.max(1,cell*0.14);
+    const w=cells[y][x].walls, x0=x*cell, y0=y*cell;
+    m.beginPath();
+    if(w.up)   { m.moveTo(x0,y0); m.lineTo(x0+cell,y0); }
+    if(w.left) { m.moveTo(x0,y0); m.lineTo(x0,y0+cell); }
+    if(w.down) { m.moveTo(x0,y0+cell); m.lineTo(x0+cell,y0+cell); }
+    if(w.right){ m.moveTo(x0+cell,y0); m.lineTo(x0+cell,y0+cell); }
+    m.stroke();
+  }
+  if(seen.has(exit.y*cols+exit.x)){
+    m.fillStyle="#ffb454";
+    m.beginPath(); m.arc((exit.x+.5)*cell,(exit.y+.5)*cell,Math.max(2.5,cell*.34),0,7); m.fill();
+  }
+  m.fillStyle="#ff7a59";
+  m.beginPath(); m.arc((player.x+.5)*cell,(player.y+.5)*cell,Math.max(2.5,cell*.36),0,7); m.fill();
+  m.strokeStyle="#fff"; m.lineWidth=1.4; m.stroke();
+}
+
+/* keep the exit portal pulsing */
+setInterval(()=>{ if(!anim && !finished) draw(); }, 90);
+
+/* ---------- input ---------- */
+const KEYMAP={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",
+              w:"up",s:"down",a:"left",d:"right",W:"up",S:"down",A:"left",D:"right"};
+addEventListener("keydown", e=>{
+  if(KEYMAP[e.key]){ e.preventDefault(); move(KEYMAP[e.key]); }
+  else if(e.key==="r"||e.key==="R") newLevel();
+  else if(e.key==="h"||e.key==="H") showHint();
+  else if(e.key==="Enter" && finished) nextLevel();
+});
+document.querySelectorAll(".dpad button").forEach(b=>{
+  b.addEventListener("click", ()=>move(b.dataset.dir));
+});
+let touchStart=null;
+game.addEventListener("touchstart", e=>{ touchStart=e.touches[0]; }, {passive:true});
+game.addEventListener("touchend", e=>{
+  if(!touchStart) return;
+  const t=e.changedTouches[0], dx=t.clientX-touchStart.clientX, dy=t.clientY-touchStart.clientY;
+  if(Math.max(Math.abs(dx),Math.abs(dy))>24)
+    move(Math.abs(dx)>Math.abs(dy) ? (dx>0?"right":"left") : (dy>0?"down":"up"));
+  touchStart=null;
+}, {passive:true});
+
+function showHint(){
+  if(finished) return;
+  hintPath = hintPath ? null : solve(player, exit);
+  draw();
+}
+function nextLevel(){ level++; newLevel(); }
+$("newBtn").addEventListener("click", newLevel);
+$("hintBtn").addEventListener("click", showHint);
+$("nextBtn").addEventListener("click", nextLevel);
+
+newLevel();
+</script>
+</body>
+</html>
